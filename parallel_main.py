@@ -101,6 +101,11 @@ def get_results():
 # 5. TIMESFORMER WORKER
 # =====================================================
 
+
+# =====================================================
+# 5. TIMESFORMER WORKER WITH TEMPORAL SMOOTHING
+# =====================================================
+
 def timesformer_worker():
 
     try:
@@ -117,6 +122,9 @@ def timesformer_worker():
         print("[TimeSformer ERROR]", error)
         return
 
+    # Keep probabilities from the latest 3 predictions
+    prediction_history = deque(maxlen=3)
+
     while not stop_event.is_set():
 
         try:
@@ -131,29 +139,77 @@ def timesformer_worker():
 
             prediction = model.predict(clip)
 
+            # Get current class probabilities
+            current_probabilities = prediction["probabilities"]
+
+            # Store the latest prediction
+            prediction_history.append(current_probabilities)
+
+            # Average probabilities across recent clips
+            smoothed_probabilities = {
+                class_name: float(np.mean([
+                    item[class_name]
+                    for item in prediction_history
+                ]))
+                for class_name in [
+                    "Normal",
+                    "Fighting",
+                    "Shooting"
+                ]
+            }
+
+            # Determine the class using averaged probabilities
+            predicted_class_name = max(
+                smoothed_probabilities,
+                key=smoothed_probabilities.get
+            )
+
+            predicted_class = [
+                "Normal",
+                "Fighting",
+                "Shooting"
+            ].index(predicted_class_name)
+
+            confidence = smoothed_probabilities[
+                predicted_class_name
+            ]
+
+            # Total violence probability
+            violence_probability = (
+                smoothed_probabilities["Fighting"]
+                + smoothed_probabilities["Shooting"]
+            )
+
             result = {
                 "timestamp": timestamp,
                 "wall_time": submitted_at,
-                "prediction": prediction["class_name"],
-                "predicted_class": prediction["predicted_class"],
-                "confidence": float(prediction["confidence"]),
+
+                "prediction": predicted_class_name,
+                "predicted_class": predicted_class,
+
+                "confidence": float(confidence),
+
                 "violence_probability": float(
-                    prediction["violence_probability"]
+                    violence_probability
                 ),
-                "probabilities": prediction["probabilities"]
+
+                "probabilities": smoothed_probabilities
             }
 
             update_result("timesformer", result)
 
             print(
-                "[TimeSformer]",
+                "[TimeSformer SMOOTHED]",
                 result["prediction"],
-                result["probabilities"]
+                {
+                    k: round(v, 3)
+                    for k, v in smoothed_probabilities.items()
+                }
             )
 
         except Exception as error:
-            print("[TimeSformer ERROR]", error)
 
+            print("[TimeSformer ERROR]", error)
 
 # =====================================================
 # 6. YOLO POSE WORKER

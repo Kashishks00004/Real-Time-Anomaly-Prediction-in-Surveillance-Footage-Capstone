@@ -61,12 +61,12 @@ TIMESFORMER_LABELS = {
 # ==========================================
 
 POSE_CONFIDENCE = 0.25
-WEAPON_CONFIDENCE = 0.80
+WEAPON_CONFIDENCE = 0.60
 WEAPON_CONFIRMATION_COUNT = 3
 ALERT_CONFIRMATION_COUNT = 2
 
 # Initial threshold; validate it using your test videos.
-VIOLENCE_THRESHOLD = 0.40
+VIOLENCE_THRESHOLD = 0.75
 
 # ==========================================
 # INFERENCE SCHEDULING

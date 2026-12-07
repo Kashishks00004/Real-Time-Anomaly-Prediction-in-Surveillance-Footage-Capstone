@@ -33,7 +33,7 @@ class TimeSformerAdapter:
 
         print("[TimeSformer] Loading checkpoint...")
 
-        # Load your existing trained checkpoint
+        # Load existing trained checkpoint
         checkpoint = torch.load(
             str(TIMESFORMER_PATH),
             map_location="cpu",
@@ -48,8 +48,7 @@ class TimeSformerAdapter:
 
         state_dict = checkpoint["model_state_dict"]
 
-        # Exact configuration from your Kaggle
-        # three-model testing cell
+        # Model configuration used during training
         config = TimesformerConfig(
             image_size=224,
             patch_size=16,
@@ -72,7 +71,7 @@ class TimeSformerAdapter:
             nn.Linear(768, 3)
         )
 
-        # Strict loading detects architecture mismatch
+        # Strict checkpoint loading
         self.model.load_state_dict(
             state_dict,
             strict=True
@@ -81,7 +80,7 @@ class TimeSformerAdapter:
         self.model.to(self.device)
         self.model.eval()
 
-        # Exact normalization from your notebook
+        # ImageNet normalization
         self.mean = np.array(
             [0.485, 0.456, 0.406],
             dtype=np.float32
@@ -92,8 +91,15 @@ class TimeSformerAdapter:
             dtype=np.float32
         )
 
+        # Verify class mapping
         print("[TimeSformer] Loaded successfully.")
         print("[TimeSformer] Device:", self.device)
+        print("[TimeSformer] Class mapping:", TIMESFORMER_LABELS)
+
+
+    # ==========================================
+    # PREPROCESS VIDEO CLIP
+    # ==========================================
 
     def preprocess_clip(self, clip):
 
@@ -108,12 +114,16 @@ class TimeSformerAdapter:
 
         for frame in clip:
 
+            if frame is None:
+                raise ValueError("Empty frame received.")
+
             # BGR to RGB
             frame = cv2.cvtColor(
                 frame,
                 cv2.COLOR_BGR2RGB
             )
 
+            # Resize to model input size
             frame = cv2.resize(
                 frame,
                 (
@@ -122,6 +132,7 @@ class TimeSformerAdapter:
                 )
             )
 
+            # Normalize pixel values
             frame = frame.astype(
                 np.float32
             ) / 255.0
@@ -132,10 +143,13 @@ class TimeSformerAdapter:
 
             processed.append(frame)
 
-        clip_array = np.array(processed)
+        clip_array = np.array(
+            processed,
+            dtype=np.float32
+        )
 
         # [8, 224, 224, 3]
-        # becomes [8, 3, 224, 224]
+        # to [8, 3, 224, 224]
         clip_array = np.transpose(
             clip_array,
             (0, 3, 1, 2)
@@ -147,6 +161,11 @@ class TimeSformerAdapter:
         ).unsqueeze(0)
 
         return tensor.to(self.device)
+
+
+    # ==========================================
+    # PREDICTION
+    # ==========================================
 
     def predict(self, clip):
 
@@ -165,32 +184,59 @@ class TimeSformerAdapter:
 
         probabilities = probabilities.cpu().numpy()
 
+        # Get predicted class
         predicted_class = int(
             np.argmax(probabilities)
         )
 
+        predicted_label = TIMESFORMER_LABELS[
+            predicted_class
+        ]
+
+        confidence = float(
+            probabilities[predicted_class]
+        )
+
+        # Calculate violence probability
         violence_probability = float(
             probabilities[1] + probabilities[2]
         )
 
+        # Prepare class-wise probabilities
+        probability_dict = {
+            TIMESFORMER_LABELS[i]: float(probabilities[i])
+            for i in range(3)
+        }
+
+        # ======================================
+        # RAW PREDICTION DEBUG INFORMATION
+        # ======================================
+
+        print("\n[TIMESFORMER RAW PREDICTION]")
+
+        for label, probability in probability_dict.items():
+
+            print(
+                f"{label}: {probability:.4f}"
+            )
+
+        print("Predicted class:", predicted_label)
+        print("Confidence:", round(confidence, 4))
+        print(
+            "Violence probability:",
+            round(violence_probability, 4)
+        )
+
+        # Return prediction
         return {
 
             "predicted_class": predicted_class,
 
-            "class_name": TIMESFORMER_LABELS[
-                predicted_class
-            ],
+            "class_name": predicted_label,
 
-            "confidence": float(
-                probabilities[predicted_class]
-            ),
+            "confidence": confidence,
 
             "violence_probability": violence_probability,
 
-            "probabilities": {
-                TIMESFORMER_LABELS[i]: float(
-                    probabilities[i]
-                )
-                for i in range(3)
-            }
+            "probabilities": probability_dict
         }
